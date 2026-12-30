@@ -58,7 +58,7 @@
     "rpl_mobile_company", "rpl_mobile_rates", "rpl_mobile_duty_proof", "rpl_mobile_consignments", "rpl_mobile_consignment_choices",
     "rpl_mobile_consignment_taken", "rpl_mobile_consignment_report", "rpl_mobile_users", "rpl_mobile_web_orders",
     "rpl_mobile_photo_products", "rpl_mobile_approvals", "rpl_mobile_purchase_orders", "rpl_mobile_stock_lookup",
-    "rpl_mobile_count_items", "rpl_mobile_order_plan", "rpl_mobile_attachment"]);
+    "rpl_mobile_count_items", "rpl_mobile_order_plan", "rpl_mobile_attachment", "rpl_mobile_books"]);
   const practice = { on: false, products: {}, rates: {}, orders: [], quotes: [], requests: [], n: 0 };
   function practiceStart() { Object.assign(practice, { on: true, products: {}, rates: {}, orders: [], quotes: [], requests: [], n: 0 }); }
   function practiceStop() { Object.assign(practice, { on: false, products: {}, rates: {}, orders: [], quotes: [], requests: [], n: 0 }); }
@@ -521,52 +521,130 @@
 
     async reports() {
       view.append(h("h1", {}, "Reports"));
-      const seg = h("div", { class: "seg" });
-      const box = h("div");
       const full = can("screen:Reports");
       const periods = [["today", "Today"], ["week", "This week"], ["month", "This month"]].concat(full ? [["year", "This year"]] : []);
       let period = "today";
+      // "" = every branch (only for people with the full Reports screen).
+      let repBranch = branch || "";
+      const seg = h("div", { class: "seg" });
+      const box = h("div");
+      const pick = h("select", { "aria-label": "Branch" });
+      if (full) pick.append(h("option", { value: "" }, "All branches"));
+      for (const b of session.branches) pick.append(h("option", { value: b.code }, b.code + " · " + b.name));
+      pick.value = full || session.branches.some((b) => b.code === repBranch) ? repBranch : (session.branches[0] || {}).code || "";
+      repBranch = pick.value;
+      pick.addEventListener("change", () => { repBranch = pick.value; (mode === "books" ? books : show)(); });
+      const has = (v) => v !== null && v !== undefined;
+      const num = (v) => Number(v || 0);
+      const stat = (label, value, cls) => h("div", { class: "card" }, h("span", { class: "muted" }, label), h("b", { class: cls || "" }, value));
+      const when = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }); };
+      const change = (now, before) => (before ? Math.round((now - before) / Math.abs(before) * 1000) / 10 : null);
+      const changePill = (c, suffix) => (c === null ? null : h("span", { class: "pill " + (c >= 0 ? "good" : "bad") }, (c >= 0 ? "▲ " : "▼ ") + Math.abs(c) + "%" + (suffix || "")));
+      const lines = (title, rows) => rows.length ? [h("h2", {}, title), h("div", { class: "card list" }, rows)] : [];
+
       async function show() {
         seg.textContent = ""; box.textContent = "Loading…";
         periods.forEach(([k, label]) => seg.append(h("button", { class: k === period ? "on" : "", onclick: () => { period = k; show(); } }, label)));
+        seg.append(h("button", { onclick: show, "aria-label": "Refresh" }, "↻"));
         try {
-          const r = await api("rpl_mobile_report", { p_token: session.token, p_branch: branch, p_period: period, p_tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+          const r = await api("rpl_mobile_report", { p_token: session.token, p_branch: repBranch || null, p_period: period, p_tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
           box.textContent = "";
-          const stat = (label, value) => h("div", { class: "card" }, h("span", { class: "muted" }, label), h("b", {}, value));
           const me = r.me;
           if (me && (!full || me.invoices > 0)) {
-            const pct = (a, b) => (b ? Math.round((a - b) / b * 1000) / 10 : null);
-            const change = pct(me.sales, me.previous);
+            const c = change(num(me.sales), num(me.previous));
             box.append(h("div", { class: "card" }, h("span", { class: "muted" }, "Your sales"),
-              h("div", { class: "total" }, h("span", {}, money(me.sales - me.returns)),
-                change === null ? null : h("span", { class: "pill " + (change >= 0 ? "good" : "bad") }, (change >= 0 ? "▲ " : "▼ ") + Math.abs(change) + "%")),
-              r.sales > 0 ? h("div", { class: "muted" }, Math.round(me.sales / r.sales * 100) + "% of the branch's sales") : null),
+              h("div", { class: "total" }, h("span", {}, money(num(me.sales) - num(me.returns))), changePill(c)),
+              r.sales > 0 ? h("div", { class: "muted" }, Math.round(num(me.sales) / r.sales * 100) + "% of the branch's sales") : null),
               h("div", { class: "stat" }, stat("Sales made", me.invoices), stat("Average sale", money(me.invoices ? me.sales / me.invoices : 0)),
-                stat("Payments you took", money(me.payments_taken)), stat("Returned", money(me.returns))));
-            if ((me.top_products || []).length) {
-              box.append(h("h2", {}, "What you sold"), h("div", { class: "card list" },
-                me.top_products.map((p) => h("div", { class: "item" }, h("span", { class: "grow" }, p.units + " × " + p.name), h("span", { class: "money" }, money(p.revenue))))));
-            }
+                stat("Payments you took", money(me.payments_taken)), stat("Returned", money(me.returns), num(me.returns) > 0 ? "warn" : "")));
+            box.append(...lines("What you sold", (me.top_products || []).map((p) => h("div", { class: "item" }, h("span", { class: "grow" }, p.name + " · " + num(p.units) + " units"), h("span", { class: "money" }, money(p.revenue))))));
             box.append(h("h2", {}, full ? "The whole picture" : "Your branch"));
           }
-          const has = (v) => v !== null && v !== undefined;
-          box.append(h("div", { class: "stat" },
-            stat("Sales", money(r.sales)), stat("Net revenue", money(r.net_revenue)),
-            has(r.gross_profit) ? stat("Gross profit", money(r.gross_profit)) : null, has(r.net_profit) ? stat("Net profit", money(r.net_profit)) : null,
-            stat("Invoices", r.invoices), has(r.expenses) ? stat("Expenses", money(r.expenses)) : null,
-            r.balances ? stat("Cash at hand", money(r.balances.cash_at_hand)) : null,
-            r.owed ? stat("Owed to you", money(r.owed.total)) : null));
-          if ((r.payment_mix || []).length) {
-            box.append(h("h2", {}, "How it was paid"), h("div", { class: "card list" },
-              r.payment_mix.map((m) => h("div", { class: "item" }, h("span", { class: "grow" }, METHOD_LABEL[m.method] || m.method), h("span", { class: "money" }, money(m.amount))))));
+          // Headline: net revenue and how it compares with the period before.
+          const net = num(r.net_revenue);
+          box.append(h("div", { class: "card" }, h("span", { class: "muted" }, "Net revenue (incl. VAT)"),
+            h("div", { class: "total" }, h("span", {}, money(net)), changePill(change(net, num(r.previous_net_revenue)), " on the period before"))));
+          const tiles = [stat("Sales", money(r.sales)), stat("Returns", money(r.returns), num(r.returns) > 0 ? "warn" : "")];
+          if (num(r.vat) !== 0) tiles.push(stat("VAT for ZIMRA", money(r.vat)), stat("Net revenue (ex VAT)", money(net - num(r.vat))));
+          if (has(r.received)) tiles.push(stat("Money received", money(r.received), "good"),
+            stat("Owed by customers", r.owed && r.owed.count > 0 ? r.owed.count + " · " + money(r.owed.total) : money(0), r.owed && r.owed.total > 0 ? "warn" : ""));
+          const awaiting = r.orders_awaiting_payment ? r.orders_awaiting_payment.count + " · " + money(r.orders_awaiting_payment.total) : null;
+          tiles.push(has(r.gross_profit) ? stat("Gross profit", money(r.gross_profit), r.gross_profit < 0 ? "bad" : "") : stat("Invoices", r.invoices));
+          if (has(r.gross_profit)) tiles.push(stat("Invoices", r.invoices));
+          if (has(r.expenses) || has(r.written_off)) tiles.push(stat("Expenses", has(r.expenses) ? money(r.expenses) : "—"), stat("Written off", has(r.written_off) ? money(r.written_off) : "—"));
+          if (has(r.net_profit)) tiles.push(stat("Net profit", money(r.net_profit), r.net_profit < 0 ? "bad" : "good"));
+          if (awaiting) tiles.push(stat("Awaiting payment", awaiting));
+          if (r.stock) tiles.push(stat("Out of stock", num(r.stock.out), r.stock.out > 0 ? "bad" : ""), stat("Low stock", num(r.stock.low), r.stock.low > 0 ? "warn" : ""));
+          box.append(h("div", { class: "stat" }, ...tiles));
+          if (r.balances) {
+            const b = r.balances;
+            box.append(h("h2", {}, "Where the money stands now"),
+              h("div", { class: "stat" }, stat("Cash at hand", money(b.cash_at_hand), b.cash_at_hand < 0 ? "bad" : "good"), stat("Investment", money(b.investment), b.investment < 0 ? "bad" : ""),
+                stat("Working capital", money(b.working_capital), b.working_capital < 0 ? "bad" : ""), stat("Profit fund", money(b.profit), b.profit < 0 ? "bad" : "")),
+              h("p", { class: "muted" }, "Cash at hand is working capital plus the profit fund, less what customers still owe. Investment is shown on its own. Gross and net profit leave out the VAT collected for ZIMRA."));
           }
-          if ((r.top_products || []).length) {
-            box.append(h("h2", {}, "Best sellers"), h("div", { class: "card list" },
-              r.top_products.map((p) => h("div", { class: "item" }, h("span", { class: "grow" }, p.units + " × " + p.name), h("span", { class: "money" }, money(p.revenue))))));
-          }
+          box.append(...lines("How customers paid", (r.payment_mix || []).map((m) => h("div", { class: "item" }, h("span", { class: "grow" }, METHOD_LABEL[m.method] || m.method), h("span", { class: "money" }, money(m.amount))))));
+          const pays = r.payments || [];
+          box.append(...lines("Payments received (" + pays.length + (pays.length >= 100 ? ", latest 100" : "") + ")", pays.map((p) => h("div", { class: "item" },
+            h("div", { class: "grow" }, h("div", {}, p.order_number + " · " + (METHOD_LABEL[p.method] || p.method)),
+              h("div", { class: "muted" }, [when(p.at), p.customer, p.taken_by, p.reference ? "Ref " + p.reference : ""].filter(Boolean).join(" · "))),
+            h("span", { class: "money" }, money(p.amount))))));
+          box.append(...lines("Best sellers", (r.top_products || []).map((p) => h("div", { class: "item" }, h("span", { class: "grow" }, p.name + " · " + num(p.units) + " units"), h("span", { class: "money" }, money(p.revenue))))));
+          if (!net && !r.invoices && !pays.length) box.append(h("p", { class: "muted center" }, "No sales in this period yet."));
         } catch (e) { box.textContent = ""; box.append(h("div", { class: "card err" }, e.message)); }
       }
-      view.append(seg, box);
+      // The double-entry books, as a shop PC last worked them out.
+      async function books() {
+        seg.textContent = ""; box.textContent = "Loading…";
+        const pls = [["today", "Today"], ["week", "This week"], ["month", "This month"], ["year", "This year"]];
+        pls.forEach(([k, label]) => seg.append(h("button", { class: k === bookPeriod ? "on" : "", onclick: () => { bookPeriod = k; books(); } }, label)));
+        seg.append(h("button", { onclick: books, "aria-label": "Refresh" }, "↻"));
+        try {
+          const r = await api("rpl_mobile_books", { p_token: session.token, p_branch: repBranch || null });
+          box.textContent = "";
+          if (!r.made_at) { box.append(h("p", { class: "muted center" }, "No books yet: a shop PC puts them here within a few minutes of syncing.")); return; }
+          const age = Math.round((Date.now() - new Date(r.made_at + "Z")) / 60000);
+          box.append(h("p", { class: age > 30 ? "warn" : "muted" }, "As a shop PC worked them out " + when(r.made_at + "Z") + (age > 30 ? " (" + age + " minutes ago)" : "")));
+          const row = (label, amount, cls) => h("div", { class: "item" }, h("span", { class: "grow" + (cls ? " " + cls : "") }, label), h("span", { class: "money " + (amount < 0 ? "bad" : "") }, money(amount)));
+          const heading = (label) => h("div", { class: "item" }, h("b", { class: "grow" }, label));
+          if (r.profit_and_loss) {
+            const pl = r.profit_and_loss[bookPeriod];
+            box.append(h("h2", {}, "Profit & Loss · " + pl.label), h("div", { class: "card list" }, pl.rows.map((x) =>
+              x.kind === "heading" ? heading(x.label) : x.kind === "item" ? row(x.label, x.amount) : h("div", { class: "item" }, h("b", { class: "grow" }, x.label), h("b", { class: "money " + (x.amount < 0 ? "bad" : x.kind === "total" ? "good" : "") }, money(x.amount))))));
+          }
+          if (r.balance_sheet) {
+            const b = r.balance_sheet;
+            const part = (title, items, total) => [heading(title), ...items.map((a) => row(a.name, a.amount)), h("div", { class: "item" }, h("b", { class: "grow" }, "Total"), h("b", { class: "money" }, money(total)))];
+            box.append(h("h2", {}, "Balance sheet · now"), h("div", { class: "card list" },
+              ...part("What the business owns", b.assets, b.total_assets), ...part("What it owes", b.liabilities, b.total_liabilities),
+              ...part("What it is worth", b.equity.concat([{ name: "Profit made to date", amount: b.profit_to_date }]), b.total_equity)),
+              h("p", { class: "muted" }, Math.abs(b.difference) < 0.005 ? "Owned less owed equals worth: the books balance." : "The books are out by " + money(b.difference) + "."));
+            if (Math.abs(b.stock_not_documented) >= 0.01) box.append(h("p", { class: "warn" }, money(b.stock_not_documented) + " of the stock on the shelves isn't explained by goods received notes, sales and write-offs. It is in Suspense until put right."));
+          }
+          if (r.checks) {
+            box.append(h("h2", {}, "Books check"), h("div", { class: "card list" }, r.checks.map((c) => h("div", { class: "item" },
+              h("div", { class: "grow" }, h("div", {}, c.what), c.agrees ? null : h("div", { class: "muted" }, c.where + " shows " + money(c.elsewhere) + ". " + c.why)),
+              h("span", { class: "pill " + (c.agrees ? "good" : "bad") }, c.agrees ? "agrees" : money(c.difference))))));
+          }
+          if (r.review && r.review.length) {
+            box.append(h("h2", {}, "To put right"), h("div", { class: "card list" }, r.review.map((a) => h("div", { class: "item" },
+              h("div", { class: "grow" }, h("div", {}, a.code + " " + a.name), h("div", { class: "muted" }, a.meaning)), h("span", { class: "money bad" }, money(a.amount))))));
+          }
+          if (r.trial_balance) {
+            const t = r.trial_balance;
+            box.append(h("h2", {}, "Trial balance · now"), h("div", { class: "card list" }, ...t.rows.map((x) => h("div", { class: "item" },
+              h("span", { class: "grow" }, x.code + " " + x.name), h("span", { class: "money" }, x.debit ? "Dr " + money(x.debit) : "Cr " + money(x.credit)))),
+              h("div", { class: "item" }, h("b", { class: "grow" }, "Totals"), h("b", { class: "money " + (Math.abs(t.debits - t.credits) < 0.005 ? "good" : "bad") }, money(t.debits) + " / " + money(t.credits)))));
+          }
+          for (const p of r.problems || []) box.append(h("div", { class: "card err" }, p));
+        } catch (e) { box.textContent = ""; box.append(h("div", { class: "card err" }, e.message)); }
+      }
+      let mode = "sales", bookPeriod = "month";
+      const modes = h("div", { class: "seg" });
+      const switchTo = (m) => { mode = m; modes.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.mode === m)); (m === "books" ? books : show)(); };
+      modes.append(h("button", { class: "on", "data-mode": "sales", onclick: () => switchTo("sales") }, "Sales"),
+        h("button", { "data-mode": "books", onclick: () => switchTo("books") }, "Books"));
+      view.append(...(full && can("see_costs") ? [modes] : []), pick, seg, box);
       show();
     },
 
@@ -1058,7 +1136,19 @@
   // --- start ---
   $("signout").addEventListener("click", () => signOut());
   $("branch").addEventListener("change", (e) => { branch = e.target.value; store("rpl-staff-branch", branch); cart.lines = []; render(current); });
-  setTimeout(() => { const i = $("intro"); if (i) i.remove(); }, 2000);
+  {
+    // The opening logo plays once per launch, not on every reload; a tap skips it.
+    const i = $("intro");
+    if (i) {
+      let seen = false;
+      try { seen = sessionStorage.getItem("rpl-intro") === "1"; sessionStorage.setItem("rpl-intro", "1"); } catch (e) { /* private browsing */ }
+      const done = () => { if (i.isConnected) i.remove(); };
+      if (seen) done();
+      else { i.addEventListener("click", done); i.addEventListener("animationend", (e) => { if (e.animationName === "introOut") done(); }); setTimeout(done, 1600); }
+    }
+    // The web font must never hold up the first screen on a slow line.
+    const f = document.getElementById("font"); if (f) f.media = "all";
+  }
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   render(session ? (locked && lockOn() ? "lock" : (TABS.find(([, , , ok]) => ok()) || ["more"])[0]) : "login");
 })();
