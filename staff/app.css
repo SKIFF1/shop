@@ -69,3 +69,61 @@ button{transition:transform .12s ease,background-color .2s ease}button:active{tr
 .practice{display:flex;align-items:center;gap:8px;background:var(--bad);color:#fff;padding:8px 12px;border-radius:10px;margin-bottom:10px}.practice button{background:#fff;color:var(--bad)}
 .stat b.good{color:var(--good)}.stat b.bad{color:var(--bad)}.stat b.warn{color:var(--warn)}
 .stat b{font-size:18px}.stat .card .muted{font-size:12px}
+
+/* Horizon: light and flat, web style, as the desktop's Horizon theme. Laid
+   over the rules above (later rules win). On a laptop the tabs are a top
+   bar and the page widens; on a phone they stay at the bottom, for thumbs. */
+:root{--brand:#0064D9;--brand2:#0057BD;--bg:#F5F6F7;--card:#fff;--ink:#1D2D3E;--muted:#556B82;--line:#E5E8EC;--good:#107E3E;--bad:#D20A0A;--warn:#B44F00;--r:12px}
+@media (prefers-color-scheme:dark){:root{--brand:#4DB1FF;--brand2:#7CC4FF;--bg:#12171C;--card:#1D232A;--ink:#EAECEE;--muted:#A9B4BE;--line:#2E3640;--good:#5DC122;--bad:#FF8888;--warn:#FFAB1D}}
+body{font-family:"Segoe UI",Inter,system-ui,-apple-system,sans-serif}
+.top{background:var(--card);color:var(--ink);border-bottom:1px solid var(--line);box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.mark{background:var(--brand);color:#fff;font-family:inherit;font-weight:700}
+.top select{background:var(--bg);color:var(--ink);border:1px solid var(--line)}
+button{border-radius:8px;font-weight:600;padding:10px 14px}
+button.primary,button.gold{background:var(--brand);color:#fff;border-color:var(--brand)}
+@media (prefers-color-scheme:dark){button.primary,button.gold{background:#0070F2;color:#fff;border-color:#0070F2}}
+button.primary:hover,button.gold:hover{background:var(--brand2);border-color:var(--brand2)}
+button.ghost{color:var(--brand);border-color:var(--line);background:none}
+input,select,textarea{border-radius:8px}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 2px rgba(0,100,217,.15)}
+.card{border-radius:var(--r);box-shadow:0 1px 2px rgba(0,0,0,.04)}
+h1{font-weight:600;letter-spacing:-.2px}h2{font-weight:600;color:var(--muted);font-size:14px;text-transform:uppercase;letter-spacing:.4px}
+.seg button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+.pill{background:#E8F1FC;color:var(--brand)}
+@media (prefers-color-scheme:dark){.pill{background:#1E3048;color:var(--brand)}}
+.tabs button.on{color:var(--brand)}
+@media (prefers-color-scheme:dark){.tabs button.on{color:var(--brand)}}
+.thumb{background:#E8F1FC}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.tile{display:flex;flex-direction:column;align-items:flex-start;gap:10px;min-height:96px;padding:14px;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.tile .i{font-size:26px;line-height:1}.tile:hover{border-color:var(--brand);background:#F2F8FF}
+@media (prefers-color-scheme:dark){.tile:hover{background:#1E3048}}
+@media (min-width:900px){
+  main{max-width:1120px;padding:24px 32px 32px}
+  .top{position:relative}
+  .tabs{position:sticky;top:0;bottom:auto;order:-1;justify-content:flex-start;gap:2px;padding:4px 24px;border-top:0;border-bottom:1px solid var(--line)}
+  #app{display:flex;flex-direction:column}#app>.top{order:-2}
+  .tabs button{flex:none;flex-direction:row;gap:8px;padding:8px 14px;font-size:14px;font-weight:600;border-radius:8px}
+  .tabs button .i{font-size:16px}.tabs button.on{background:#E8F1FC}.tabs button.on .i{transform:none}
+  .tabs button:hover{background:var(--bg)}
+  .stat{grid-template-columns:repeat(4,1fr)}
+  #toast{bottom:24px}
+  .sheet{align-items:center;justify-content:center}
+  .sheet .panel{max-width:640px;border-radius:16px;max-height:84vh}
+  .tiles{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
+}
+@media (min-width:900px) and (prefers-color-scheme:dark){.tabs button.on{background:#1E3048}}
+
+/* The books' PDF (booksPdf): only it prints, black on white, on A4. */
+#print{display:none}
+@media print{
+  @page{size:A4;margin:14mm}
+  body>*:not(#print){display:none!important}
+  #print{display:block;color:#000;background:#fff;font:10pt "Segoe UI",Arial,sans-serif}
+  #print h1{font-size:16pt;margin:0 0 2pt}#print h2{font-size:12pt;margin:0 0 2pt;color:#000;text-transform:none;letter-spacing:0}
+  #print h3{font-size:11pt;margin:14pt 0 4pt;border-bottom:1px solid #999;padding-bottom:2pt}
+  #print p{margin:3pt 0;color:#444}#print .foot{text-align:center;font-size:7.5pt;margin-top:16pt}
+  #print table{width:100%;border-collapse:collapse}#print td{padding:2pt 0;border-bottom:1px solid #ddd}
+  #print td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}#print tr.b td{font-weight:700}
+  #print tr{page-break-inside:avoid}
+}

@@ -258,6 +258,39 @@
     render("login", why);
   }
 
+  // The books on an A4 page, then the print screen: "Save as PDF" on a
+  // laptop, Share -> Save to Files on an iPhone. As the Android app's PDF.
+  function booksPdf(r, period, scope) {
+    const page = h("div", { id: "print" });
+    const table = (title, rows) => [h("h3", {}, title), h("table", {}, rows.map(([label, amount, bold]) =>
+      h("tr", { class: bold ? "b" : "" }, h("td", {}, label), h("td", { class: "n" }, amount === null || amount === undefined ? "" : money(amount)))))];
+    page.append(h("h1", {}, config.name || "Books"), h("h2", {}, "Books (double entry) · " + (scope || "All branches")),
+      h("p", {}, "As a shop PC worked them out " + new Date(r.made_at + "Z").toLocaleString()));
+    const pl = r.profit_and_loss && r.profit_and_loss[period];
+    if (pl) page.append(...table("Profit & Loss · " + pl.label, pl.rows.map((x) => [x.label, x.kind === "heading" ? null : x.amount, x.kind !== "item"])));
+    const b = r.balance_sheet;
+    if (b) {
+      const side = (title, items, total) => [[title, null, true], ...items.map((a) => ["  " + a.name, a.amount]), ["Total", total, true]];
+      page.append(...table("Balance sheet · now", [...side("What the business owns", b.assets, b.total_assets),
+        ...side("What it owes", b.liabilities, b.total_liabilities),
+        ...side("What it is worth", b.equity.concat([{ name: "Profit made to date", amount: b.profit_to_date }]), b.total_equity)]),
+        h("p", {}, Math.abs(b.difference) < 0.005 ? "Owned less owed equals worth: the books balance." : "The books are out by " + money(b.difference) + "."));
+    }
+    if (r.checks) page.append(...table("Books check", r.checks.map((c) => [c.what + (c.agrees ? "" : " — " + c.where + " shows " + money(c.elsewhere)), c.agrees ? null : c.difference])));
+    if (r.review && r.review.length) page.append(...table("To put right", r.review.map((a) => [a.code + " " + a.name, a.amount])));
+    const t = r.trial_balance;
+    if (t) page.append(h("h3", {}, "Trial balance · now"), h("table", {},
+      h("tr", { class: "b" }, h("td", {}, "Account"), h("td", { class: "n" }, "Debit"), h("td", { class: "n" }, "Credit")),
+      ...t.rows.map((x) => h("tr", {}, h("td", {}, x.code + " " + x.name), h("td", { class: "n" }, x.debit ? money(x.debit) : ""), h("td", { class: "n" }, x.credit ? money(x.credit) : ""))),
+      h("tr", { class: "b" }, h("td", {}, "Totals"), h("td", { class: "n" }, money(t.debits)), h("td", { class: "n" }, money(t.credits)))));
+    page.append(h("p", { class: "foot" }, "Powered by Regards Private Limited"));
+    const old = document.getElementById("print"); if (old) old.remove();
+    document.body.append(page);
+    const title = document.title; document.title = "Books " + (scope || "All") + " " + period;  // the PDF's file name
+    window.print();
+    document.title = title;
+  }
+
   // --- screens ---
   const TABS = [
     ["sell", "🛒", "Sell", () => can("screen:Sales Order")],
@@ -604,7 +637,9 @@
           box.textContent = "";
           if (!r.made_at) { box.append(h("p", { class: "muted center" }, "No books yet: a shop PC puts them here within a few minutes of syncing.")); return; }
           const age = Math.round((Date.now() - new Date(r.made_at + "Z")) / 60000);
-          box.append(h("p", { class: age > 30 ? "warn" : "muted" }, "As a shop PC worked them out " + when(r.made_at + "Z") + (age > 30 ? " (" + age + " minutes ago)" : "")));
+          box.append(h("div", { class: "row" },
+            h("p", { class: "grow " + (age > 30 ? "warn" : "muted") }, "As a shop PC worked them out " + when(r.made_at + "Z") + (age > 30 ? " (" + age + " minutes ago)" : "")),
+            h("button", { onclick: () => booksPdf(r, bookPeriod, repBranch) }, "PDF")));
           const row = (label, amount, cls) => h("div", { class: "item" }, h("span", { class: "grow" + (cls ? " " + cls : "") }, label), h("span", { class: "money " + (amount < 0 ? "bad" : "") }, money(amount)));
           const heading = (label) => h("div", { class: "item" }, h("b", { class: "grow" }, label));
           if (r.profit_and_loss) {
@@ -673,12 +708,12 @@
 
     tools() {
       view.append(h("h1", {}, "Tools"));
-      const list = h("div", { class: "card list" });
+      const tiles = h("div", { class: "tiles" });
       for (const [key, icon, label, ok] of TOOLS) {
         if (!ok()) continue;
-        list.append(h("div", { class: "item", onclick: () => render(key) }, h("div", { class: "thumb" }, icon), h("div", { class: "grow" }, label), h("span", { class: "muted" }, "›")));
+        tiles.append(h("button", { class: "tile", onclick: () => render(key) }, h("span", { class: "i" }, icon), h("span", {}, label)));
       }
-      view.append(list);
+      view.append(tiles);
     },
 
     async approvals() {
