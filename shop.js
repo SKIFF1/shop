@@ -126,13 +126,19 @@
 
   function renderShop(shop) {
     const company = shop.company || {};
-    const name = company.name || shop.branch.name;
+    // A name kept in capitals ("REGARDS PRIVATE LIMITED") reads as shouting: shown in normal case.
+    const given = company.name || shop.branch.name;
+    const name = given === given.toUpperCase() && /[A-Z]{3}/.test(given)
+      ? given.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase()) : given;
     document.title = name + " · Order online";
-    for (const id of ["brand-name", "shop-name", "footer-name"]) $(id).textContent = name;
+    for (const id of ["brand-name", "footer-name"]) $(id).textContent = name;
     branches = shop.branches || [];
-    $("branch-name").textContent = shop.branch.name ? shop.branch.name
-      : branches.length > 1 ? branches.length + " shops · Order online" : "Order online";
-    $("tagline").textContent = company.tagline || "";
+    // The hero says what the shop offers (its tagline), not its name again: that's in the bar.
+    const tagline = (company.tagline || "").trim();
+    $("shop-name").textContent = tagline || name;
+    $("tagline").textContent = tagline ? "" : "Order online, we call to confirm.";
+    $("branch-name").textContent = ["Order online", shop.branch.name || (branches.length > 1 ? branches.length + " shops" : "")]
+      .filter(Boolean).join(" · ");
     // The shop's announcement, while it is switched on (Settings → Online shop).
     $("banner").textContent = company.banner || "";
     $("banner").hidden = !company.banner;
@@ -809,6 +815,10 @@
       products = shop.products || [];
       renderShop(shop);
       renderHeroArt();
+      const kinds = new Set(products.map((p) => p.category).filter(Boolean)).size;
+      const inStock = products.filter((p) => p.in_stock).length;
+      $("hero-facts").textContent = inStock + (inStock === 1 ? " product" : " products") + " in stock"
+        + (kinds > 1 ? " · " + kinds + " categories" : "");
       renderCategories();
       renderGrid();
       renderBasket();
