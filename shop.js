@@ -130,8 +130,8 @@
     document.title = name + " · Order online";
     for (const id of ["brand-name", "shop-name", "footer-name"]) $(id).textContent = name;
     branches = shop.branches || [];
-    $("branch-name").textContent = shop.branch.name ? shop.branch.name + " · Order online"
-      : branches.length > 1 ? "Order online · " + branches.length + " shops" : "Order online";
+    $("branch-name").textContent = shop.branch.name ? shop.branch.name
+      : branches.length > 1 ? branches.length + " shops · Order online" : "Order online";
     $("tagline").textContent = company.tagline || "";
     // The shop's announcement, while it is switched on (Settings → Online shop).
     $("banner").textContent = company.banner || "";
@@ -158,13 +158,7 @@
     const email = (company.email || "").split(/[,;/\n]/)[0].trim();
     if (email) actions.append(link("mailto:" + email, email, "chip-link"));
 
-    // The contact band: the same ways to reach the shop, larger.
-    const contact = $("contact-actions");
-    contact.textContent = "";
-    for (const a of actions.querySelectorAll("a")) contact.append(a.cloneNode(true));
-
     // About us: the shop's own words, a paragraph each, and its shops.
-    $("about-title").textContent = name;
     const about = $("about-text");
     about.textContent = "";
     // The shop's own words from its settings (the cloud); the page's built-in text until set.
@@ -191,119 +185,213 @@
     return a;
   }
 
-  // Categories set in the app (Products online…): a button each, All first.
-  // Searching looks across every category.
-  let category = "";
+  // Categories set in the app (Settings → Online shop → Products): tiles to
+  // browse by, a bar above the products, and a heading each in the list.
+  // ?c=Audio opens one, so a category can be shared as a link.
+  let category = params.get("c") || "";
+  const OTHER = "More products";
+  const PER_SECTION = 8;  // on the All view, then "See all"
+  let categoryNames = [];
+
+  function categoriesInUse() {
+    const counts = new Map();
+    for (const p of products) if (p.category) counts.set(p.category, (counts.get(p.category) || 0) + 1);
+    return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([name, n]) => ({ name, n }));
+  }
+
+  function chooseCategory(name, scroll) {
+    category = name;
+    $("search").value = "";
+    const url = new URL(location.href);
+    if (name) url.searchParams.set("c", name); else url.searchParams.delete("c");
+    history.replaceState(null, "", url);
+    renderCategories();
+    renderGrid();
+    if (scroll) $("shop").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
   function renderCategories() {
-    const names = [...new Set(products.map((p) => p.category).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    const used = categoriesInUse();
+    categoryNames = used.map((c) => c.name);
+    if (category && !categoryNames.includes(category)) category = "";
+    const any = used.length > 0;
+    for (const id of ["categories", "categories-section", "nav-categories", "hero-categories"]) $(id).hidden = !any;
+
     const bar = $("categories");
     bar.textContent = "";
-    bar.hidden = names.length === 0;
-    if (category && !names.includes(category)) category = "";
-    for (const name of [""].concat(names)) {
-      const button = document.createElement("button");
+    for (const c of [{ name: "", n: products.length }].concat(used)) {
+      const button = el("button", "category" + (c.name === category ? " on" : ""));
       button.type = "button";
-      button.className = "category" + (name === category ? " on" : "");
-      button.textContent = name || "All";
-      button.setAttribute("aria-pressed", String(name === category));
-      button.onclick = () => { category = name; renderCategories(); renderGrid(); };
+      button.append(c.name || "All", el("span", "n", c.n));
+      button.setAttribute("aria-pressed", String(c.name === category));
+      button.onclick = () => chooseCategory(c.name, false);
       bar.append(button);
     }
+
+    // The tiles: each category with a photo of one of its products.
+    const tiles = $("tiles");
+    tiles.textContent = "";
+    used.forEach((c, index) => {
+      const tile = el("button", "tile reveal");
+      tile.type = "button";
+      tile.style.transitionDelay = (index % 6) * 50 + "ms";
+      const art = el("div", "tile-art", initials(c.name));
+      const pictured = products.find((p) => p.category === c.name && p.photo && p.in_stock)
+        || products.find((p) => p.category === c.name && p.photo);
+      if (pictured) photoUrl(pictured.photo).then((url) => {
+        if (!url) return;
+        const img = document.createElement("img");
+        img.alt = "";
+        img.onload = () => { art.textContent = ""; art.append(img); };
+        img.src = url;
+      });
+      const label = el("div", "tile-label");
+      label.append(el("strong", "", c.name), el("span", "", c.n + (c.n === 1 ? " product" : " products")));
+      tile.append(art, label);
+      tile.setAttribute("aria-label", "Shop " + c.name);
+      tile.onclick = () => chooseCategory(c.name, true);
+      tiles.append(tile);
+    });
+  }
+
+  // The hero: photos of up to three products in stock, featured first.
+  function renderHeroArt() {
+    const art = $("hero-art");
+    const pictured = products.filter((p) => p.photo && p.in_stock)
+      .sort((a, b) => (b.featured ? 1 : 0) - (a.featured ? 1 : 0)).slice(0, 3);
+    art.textContent = "";
+    art.hidden = pictured.length === 0;
+    art.dataset.count = String(pictured.length);
+    pictured.forEach((p) => {
+      const frame = el("div", "hero-photo");
+      photoUrl(p.photo).then((url) => {
+        if (!url) return;
+        const img = document.createElement("img");
+        img.alt = "";
+        img.onload = () => frame.classList.add("loaded");
+        img.src = url;
+        frame.append(img);
+      });
+      art.append(frame);
+    });
+  }
+
+  function sorted(list) {
+    const how = $("sort").value;
+    if (how === "low") return [...list].sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity));
+    if (how === "high") return [...list].sort((a, b) => (b.price ?? -1) - (a.price ?? -1));
+    if (how === "name") return [...list].sort((a, b) => a.name.localeCompare(b.name));
+    return list;  // the shop's own order: featured first, then in stock, then coming soon
   }
 
   function renderGrid() {
     const query = $("search").value.trim().toLowerCase();
-    const shown = products.filter((p) => query ? p.name.toLowerCase().includes(query) : !category || p.category === category);
-    const grid = $("grid");
-    grid.textContent = "";
+    const shown = sorted(products.filter((p) => query
+      ? (p.name + " " + (p.category || "")).toLowerCase().includes(query)
+      : !category || p.category === category));
+    const holder = $("grid");
+    holder.textContent = "";
+    $("catalogue-title").textContent = query ? "Search results" : category || "All products";
+    $("count").textContent = shown.length ? shown.length + (shown.length === 1 ? " product" : " products") : "";
     $("empty").hidden = shown.length > 0;
     $("empty").textContent = products.length ? "Nothing matches “" + $("search").value + "”." : "No products online yet. Please check back soon.";
-    shown.forEach((p, index) => {
-      const card = document.createElement("article");
-      card.className = "product reveal" + (p.in_stock ? "" : p.coming_soon ? " soon" : " out");
-      card.dataset.product = p.name;
-      card.style.transitionDelay = (index % 4) * 70 + "ms";
 
-      const photo = document.createElement("div");
-      photo.className = "photo";
-      const placeholder = document.createElement("div");
-      placeholder.className = "placeholder";
-      placeholder.textContent = initials(p.name);
-      placeholder.setAttribute("aria-hidden", "true");
-      photo.append(placeholder);
-      if (p.photo) {
-        const img = document.createElement("img");
-        img.alt = p.name; img.loading = "lazy";
-        img.onload = () => { img.classList.add("loaded"); placeholder.remove(); };
-        photo.append(img);
-        photoUrl(p.photo).then((url) => { if (url) img.src = url; });
+    if (!query && !category && categoryNames.length) {
+      // All, with categories: a section each, the first few, then "See all".
+      for (const name of categoryNames.concat([OTHER])) {
+        const inIt = shown.filter((p) => (name === OTHER ? !p.category : p.category === name));
+        if (!inIt.length) continue;
+        const section = el("div", "group");
+        const head = el("div", "group-head");
+        head.append(el("h3", "", name));
+        if (name !== OTHER && inIt.length > PER_SECTION) {
+          const all = el("button", "see-all", "See all " + inIt.length + " →");
+          all.type = "button";
+          all.onclick = () => chooseCategory(name, true);
+          head.append(all);
+        }
+        section.append(head, grid(name === OTHER ? inIt : inIt.slice(0, PER_SECTION), "h4"));
+        holder.append(section);
       }
-      if (!p.in_stock) {
-        const tag = document.createElement("span");
-        tag.className = p.coming_soon ? "soon-tag" : "sold-out-tag";
-        tag.textContent = p.coming_soon ? "Coming soon" : "Sold out";
-        photo.append(tag);
-      }
-
-      const body = document.createElement("div");
-      body.className = "product-body";
-      const name = document.createElement("h3");
-      name.className = "product-name"; name.textContent = p.name;
-      const expected = document.createElement("p");
-      expected.className = "expected";
-      expected.textContent = p.coming_soon && p.expected ? "Expected " + p.expected : "";
-      const foot = document.createElement("div");
-      foot.className = "product-foot";
-      const price = document.createElement("span");
-      // On a purchase order with no product made yet: no price set to show.
-      price.className = "price"; price.textContent = p.price == null ? "Price to follow" : money(p.price);
-      // A lower price online: the shop's own shown crossed out beside it.
-      if (p.was && p.price != null) {
-        const was = document.createElement("s");
-        was.className = "was"; was.textContent = money(p.was);
-        price.prepend(was, " ");
-      }
-      let add;
-      if (p.coming_soon) {
-        // Not in stock yet: ask about it rather than order it.
-        add = document.createElement("a");
-        add.className = "add ask";
-        add.textContent = "Ask on WhatsApp";
-        add.target = "_blank"; add.rel = "noopener";
-        add.href = whatsapp ? "https://wa.me/" + whatsapp + "?text=" + encodeURIComponent(
-          "Hi, I'm interested in " + p.name + " (coming soon on your online shop). When will it be in?") : "#";
-        add.setAttribute("aria-label", "Ask about " + p.name + " on WhatsApp");
-      } else {
-        add = document.createElement("button");
-        add.type = "button";
-        const inBasket = basket[p.id] || 0;
-        add.className = "add" + (inBasket ? " in" : "");
-        add.textContent = !p.in_stock ? "Sold out" : inBasket ? inBasket + " in basket" : "Add";
-        add.disabled = !p.in_stock;
-        add.setAttribute("aria-label", p.in_stock ? "Add " + p.name + " to your basket" : p.name + " is sold out");
-        add.onclick = () => { setQty(p.id, (basket[p.id] || 0) + 1); toast("Added " + p.name); bump(); track("add", p.name); };
-      }
-      foot.append(price, add);
-      body.append(name);
-      if (expected.textContent) body.append(expected);
-      // Wholesale, when the shop shows it: agreed with the shop when it calls to confirm.
-      if (p.wholesale && p.price != null) {
-        const wholesale = document.createElement("p");
-        wholesale.className = "wholesale";
-        wholesale.textContent = "Wholesale " + money(p.wholesale) + " · ask us";
-        body.append(wholesale);
-      }
-      body.append(foot);
-      if (p.featured) {
-        const star = document.createElement("span");
-        star.className = "featured-tag"; star.textContent = "Featured";
-        photo.append(star);
-      }
-      card.append(photo, body);
-      grid.append(card);
-    });
+    } else if (shown.length) {
+      holder.append(grid(shown));
+    }
     watchReveals();
   }
+
+  // Headings in order for screen readers: a product is h3 under a section's
+  // h2, h4 under a category's h3.
+  function grid(list, level) {
+    const box = el("div", "grid");
+    list.forEach((p, index) => box.append(card(p, index, level || "h3")));
+    return box;
+  }
+
+  function card(p, index, level) {
+    const item = el("article", "product reveal" + (p.in_stock ? "" : p.coming_soon ? " soon" : " out"));
+    item.dataset.product = p.name;
+    item.style.transitionDelay = (index % 4) * 60 + "ms";
+
+    const photo = el("div", "photo");
+    const placeholder = el("div", "placeholder", initials(p.name));
+    placeholder.setAttribute("aria-hidden", "true");
+    photo.append(placeholder);
+    if (p.photo) {
+      const img = document.createElement("img");
+      img.alt = p.name; img.loading = "lazy";
+      img.onload = () => { img.classList.add("loaded"); placeholder.remove(); };
+      photo.append(img);
+      photoUrl(p.photo).then((url) => { if (url) img.src = url; });
+    }
+    // One tag at most: what matters most to a customer.
+    if (!p.in_stock) photo.append(el("span", "tag " + (p.coming_soon ? "soon-tag" : "sold-out-tag"), p.coming_soon ? "Coming soon" : "Sold out"));
+    else if (p.was && p.price != null) photo.append(el("span", "tag sale-tag", "Sale"));
+    else if (p.featured) photo.append(el("span", "tag featured-tag", "Featured"));
+
+    const body = el("div", "product-body");
+    // Its category, where the heading above doesn't already say it.
+    if (p.category && (query() || (!category && !categoryNames.length))) body.append(el("p", "product-category", p.category));
+    body.append(el(level, "product-name", p.name));
+    if (p.coming_soon && p.expected) body.append(el("p", "expected", "Expected " + p.expected));
+    // Wholesale, when the shop shows it: agreed with the shop when it calls to confirm.
+    if (p.wholesale && p.price != null) {
+      body.append(el("p", "wholesale", "Wholesale " + money(p.wholesale) + (p.wholesale_moq ? " from " + p.wholesale_moq : "") + " · ask us"));
+    }
+    // On a purchase order with no product made yet: no price set to show.
+    const price = el("p", "price", p.price == null ? "Price to follow" : money(p.price));
+    // A lower price online: the shop's own crossed out beside it.
+    if (p.was && p.price != null) price.append(" ", el("s", "was", money(p.was)));
+    body.append(price);
+
+    let add;
+    if (p.coming_soon) {
+      // Not in stock yet: ask about it rather than order it.
+      add = el("a", "add ask", "Ask on WhatsApp");
+      add.target = "_blank"; add.rel = "noopener";
+      add.href = whatsapp ? "https://wa.me/" + whatsapp + "?text=" + encodeURIComponent(
+        "Hi, I'm interested in " + p.name + " (coming soon on your online shop). When will it be in?") : "#";
+      add.setAttribute("aria-label", "Ask about " + p.name + " on WhatsApp");
+    } else {
+      const inBasket = basket[p.id] || 0;
+      add = el("button", "add" + (inBasket ? " in" : ""), !p.in_stock ? "Sold out" : inBasket ? "✓ " + inBasket + " in basket" : "Add to basket");
+      add.type = "button";
+      add.disabled = !p.in_stock;
+      add.setAttribute("aria-label", p.in_stock ? "Add " + p.name + " to your basket" : p.name + " is sold out");
+      add.onclick = () => { setQty(p.id, (basket[p.id] || 0) + 1); toast("Added " + p.name); bump(); track("add", p.name); };
+    }
+    body.append(add);
+    item.append(photo, body);
+    return item;
+  }
+
+  function query() { return $("search").value.trim() !== ""; }
 
   // Things fade up into place as they scroll into view, once each.
   const revealer = "IntersectionObserver" in window ? new IntersectionObserver((entries) => {
@@ -364,6 +452,10 @@
     $("total-row").hidden = n === 0;
     $("checkout").hidden = n === 0;
     $("total").textContent = money(total());
+    // The phone's bar along the bottom, while there is something in the basket.
+    $("basket-bar").hidden = n === 0 || !$("sheet").hidden;
+    $("basket-bar-count").textContent = n + (n === 1 ? " item" : " items");
+    $("basket-bar-total").textContent = money(total());
     renderCollect();
   }
 
@@ -409,6 +501,7 @@
     $("done").hidden = true;
     $("scrim").hidden = false;
     $("sheet").hidden = false;
+    $("basket-bar").hidden = true;
     document.body.style.overflow = "hidden";
     renderBasket();
   }
@@ -417,6 +510,7 @@
     $("sheet").hidden = true;
     $("account-sheet").hidden = true;
     document.body.style.overflow = "";
+    $("basket-bar").hidden = count() === 0;
   }
 
   async function placeOrder(event) {
@@ -714,6 +808,7 @@
       const shop = await rpc("rpl_web_shop", { p_branch: branch || "" });
       products = shop.products || [];
       renderShop(shop);
+      renderHeroArt();
       renderCategories();
       renderGrid();
       renderBasket();
@@ -736,6 +831,8 @@
   $("done-close").onclick = closeBasket;
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeBasket(); });
   $("search").addEventListener("input", renderGrid);
+  $("sort").addEventListener("change", renderGrid);
+  $("basket-bar").onclick = openBasket;
   $("checkout").addEventListener("submit", placeOrder);
   for (const radio of document.querySelectorAll('input[name="how"]')) {
     radio.addEventListener("change", () => { $("address-field").hidden = radio.value !== "deliver" || !radio.checked; renderCollect(); });
