@@ -290,7 +290,7 @@
       if (p.wholesale && p.price != null) {
         const wholesale = document.createElement("p");
         wholesale.className = "wholesale";
-        wholesale.textContent = "Wholesale " + money(p.wholesale) + " · ask us";
+        wholesale.textContent = "Wholesale " + money(p.wholesale) + (p.wholesale_moq ? " from " + p.wholesale_moq : "") + " · ask us";
         body.append(wholesale);
       }
       body.append(foot);

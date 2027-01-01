@@ -210,9 +210,15 @@
     if (session.role === "admin") return true;
     return session.role === "sales_person" && ["take_payments", "give_discounts", "record_expenses", "screen:Sales Order", "screen:Web Orders"].includes(key);
   }
-  const cart = { lines: [], customer: { name: "", phone: "", email: "", address: "" }, delivery: 0, discount: 0, request: null, wholesale: false };
-  // A line's price on the basket's price list: wholesale where the product has one.
-  const priceOf = (p) => (cart.wholesale && p.wholesale ? p.wholesale : p.price);
+  const cart = { lines: [], customer: { name: "", phone: "", email: "", address: "" }, delivery: 0, discount: 0, request: null };
+  // Retail always, to start. Wholesale is agreed line by line, never by itself,
+  // and only from the product's MOQ up (the cloud holds phones to it too).
+  const priceOf = (p) => p.price;
+  const wholesaleNote = (p) => (p.wholesale && p.wholesale_moq ? " · wholesale " + money(p.wholesale) + " from " + p.wholesale_moq : "");
+  function setQty(l, qty) {
+    l.qty = qty;
+    if (l.at && l.qty < l.moq) { l.at = false; l.price = l.retail; toast("Below the MOQ of " + l.moq + ": back to retail"); }
+  }
 
   // --- Face ID / Touch ID: a passkey kept on this iPad or iPhone, asked
   // for on opening and after five minutes away, as the Android app asks
@@ -421,38 +427,36 @@
         if (!found.length) results.append(h("div", { class: "muted" }, products.length ? "Nothing matches." : "Nothing in stock here."));
         for (const p of found) {
           results.append(h("div", { class: "item", onclick: () => { add(p); } },
-            h("div", { class: "grow" }, h("div", {}, p.name), h("div", { class: "muted" }, p.sku + (p.service ? " · service" : " · " + p.qty + " available"))),
+            h("div", { class: "grow" }, h("div", {}, p.name), h("div", { class: "muted" }, p.sku + (p.service ? " · service" : " · " + p.qty + " available") + wholesaleNote(p))),
             h("div", { class: "money" }, money(priceOf(p))), h("button", { "aria-label": "Add " + p.name }, "+")));
         }
       }
       function add(p) {
         const line = cart.lines.find((l) => l.id === p.id);
-        if (line) line.qty += 1; else cart.lines.push({ id: p.id, name: p.name, sku: p.sku, price: priceOf(p), retail: p.price, wholesale: p.wholesale, qty: 1, max: p.service ? Infinity : p.qty });
+        if (line) setQty(line, line.qty + 1);
+        else cart.lines.push({ id: p.id, name: p.name, sku: p.sku, price: priceOf(p), retail: p.price, wholesale: p.wholesale && p.wholesale_moq ? p.wholesale : null, moq: p.wholesale_moq || 0, at: false, qty: 1, max: p.service ? Infinity : p.qty });
         cart.request = null; showBasket(); toast(p.name + " added");
       }
       function showBasket() {
         basket.textContent = "";
         if (!cart.lines.length) return;
         const box = h("div", { class: "card" }, h("h2", {}, "Basket"));
-        if (can("sell_wholesale")) {
-          // Retail or wholesale prices, for those allowed to sell at wholesale.
-          const pick = h("select", { "aria-label": "Prices" },
-            h("option", { value: "retail" }, "Retail prices"), h("option", { value: "wholesale" }, "Wholesale prices"));
-          pick.value = cart.wholesale ? "wholesale" : "retail";
-          pick.addEventListener("change", () => {
-            cart.wholesale = pick.value === "wholesale";
-            for (const l of cart.lines) l.price = priceOf({ price: l.retail, wholesale: l.wholesale });
-            cart.request = null; showBasket(); showResults();
-          });
-          box.append(pick);
-        }
         for (const l of cart.lines) {
+          // Wholesale, agreed for this line: for those allowed, from the MOQ up.
+          let tick = null;
+          if (l.wholesale && can("sell_wholesale")) {
+            const box2 = h("input", { type: "checkbox", "aria-label": "Wholesale for " + l.name });
+            box2.checked = l.at; box2.disabled = l.qty < l.moq;
+            box2.addEventListener("change", () => { l.at = box2.checked; l.price = l.at ? l.wholesale : l.retail; cart.request = null; showBasket(); });
+            tick = h("label", { class: "muted wholesale-tick" }, box2, " Wholesale " + money(l.wholesale) + " (from " + l.moq + ")");
+          }
           box.append(h("div", { class: "item row" },
-            h("div", { class: "grow" }, h("div", {}, l.name), h("div", { class: "muted" }, money(l.price) + " each")),
+            h("div", { class: "grow" }, h("div", {}, l.name),
+              h("div", { class: "muted" }, money(l.price) + " each" + (l.at ? " · wholesale" : l.wholesale ? " · retail " + money(l.retail) : "")), tick),
             h("div", { class: "qty" },
-              h("button", { onclick: () => { l.qty -= 1; if (l.qty <= 0) cart.lines.splice(cart.lines.indexOf(l), 1); cart.request = null; showBasket(); } }, "−"),
+              h("button", { onclick: () => { setQty(l, l.qty - 1); if (l.qty <= 0) cart.lines.splice(cart.lines.indexOf(l), 1); cart.request = null; showBasket(); } }, "−"),
               h("span", {}, l.qty),
-              h("button", { onclick: () => { if (l.qty < l.max) { l.qty += 1; cart.request = null; showBasket(); } else toast("Only " + l.max + " available"); } }, "+"))));
+              h("button", { onclick: () => { if (l.qty < l.max) { setQty(l, l.qty + 1); cart.request = null; showBasket(); } else toast("Only " + l.max + " available"); } }, "+"))));
         }
         const field = (key, label, attrs) => {
           const input = h("input", { value: cart.customer[key], ...attrs });
@@ -478,8 +482,8 @@
       function total() { return cart.lines.reduce((s, l) => s + l.qty * l.price, 0) + (cart.delivery || 0); }
       async function place(how) {
         cart.request = cart.request || uuid();
-        const args = { p_token: session.token, p_branch: branch, p_lines: cart.lines.map((l) => ({ item_id: l.id, qty: l.qty, unit_price: l.price })),
-          p_customer: { ...cart.customer, price_list: cart.wholesale ? "wholesale" : "retail" }, p_delivery: cart.delivery || 0, p_request_id: cart.request };
+        const args = { p_token: session.token, p_branch: branch, p_lines: cart.lines.map((l) => ({ item_id: l.id, qty: l.qty, unit_price: l.price, wholesale: l.at })),
+          p_customer: { ...cart.customer }, p_delivery: cart.delivery || 0, p_request_id: cart.request };
         try {
           if (how === "quote") {
             const r = await api("rpl_mobile_create_quote", { ...args, p_discount: 0 });
@@ -494,7 +498,6 @@
             }
           }
           cart.lines = []; cart.customer = { name: "", phone: "", email: "", address: "" }; cart.delivery = 0; cart.request = null;
-          cart.wholesale = false;
           showBasket(); showResults();
         } catch (e) { toast(e.maybeDone ? e.message + " (check Orders before trying again)" : e.message, 4000); }
       }
