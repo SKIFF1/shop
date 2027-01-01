@@ -309,8 +309,11 @@
     $("empty").hidden = shown.length > 0;
     $("empty").textContent = products.length ? "Nothing matches “" + $("search").value + "”." : "No products online yet. Please check back soon.";
 
-    if (!query && !category && categoryNames.length) {
-      // All, with categories: a section each, the first few, then "See all".
+    // All, with categories: a section each, the first few, then "See all" —
+    // worth it only where categories hold several products each; a smaller
+    // shop reads better as one grid, each card saying its category.
+    const grouped = categoryNames.length && products.length / categoryNames.length >= 6;
+    if (!query && !category && grouped) {
       for (const name of categoryNames.concat([OTHER])) {
         const inIt = shown.filter((p) => (name === OTHER ? !p.category : p.category === name));
         if (!inIt.length) continue;
@@ -363,7 +366,9 @@
 
     const body = el("div", "product-body");
     // Its category, where the heading above doesn't already say it.
-    if (p.category && (query() || (!category && !categoryNames.length))) body.append(el("p", "product-category", p.category));
+    if (p.category && !category && !(categoryNames.length && products.length / categoryNames.length >= 6 && !query())) {
+      body.append(el("p", "product-category", p.category));
+    }
     body.append(el(level, "product-name", p.name));
     if (p.coming_soon && p.expected) body.append(el("p", "expected", "Expected " + p.expected));
     // Wholesale, when the shop shows it: agreed with the shop when it calls to confirm.
